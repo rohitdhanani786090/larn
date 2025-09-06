@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic Content Uploader</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f2f5;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: #fff;
+            padding: 20px 40px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 800px;
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            color: #1a73e8;
+            text-align: center;
+        }
+
+        #upload-form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        input[type="text"],
+        button {
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            font-size: 16px;
+        }
+
+        button {
+            background-color: #4285f4;
+            color: white;
+            border: none;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #357ae8;
+        }
+
+        #content-display {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .content-item {
+            background-color: #e8f0fe;
+            border: 1px solid #c5d8f9;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .notification {
+            padding: 10px 20px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .connected {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .not-connected {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="apiStatus" class="notification not-connected">
+        ❌ Firebase API Not Connected
+    </div>
+    <div id="userIdDisplay" style="text-align: center; margin-bottom: 10px; font-weight: bold;">User ID: N/A</div>
+
+    <div class="container">
+        <h1>✨ Dynamic Text Uploader ✨</h1>
+        <form id="upload-form">
+            <input type="text" id="text-input" placeholder="Enter text here..." required>
+            <button type="submit">Upload Text</button>
+        </form>
+    </div>
+
+    <div class="container">
+        <h2>📚 My Content</h2>
+        <div id="content-display">
+        </div>
+    </div>
+
+    <script type="module">
+        // Import the functions you need from the SDKs you need
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+        import { getFirestore, collection, addDoc, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        // Your web app's Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyCBwDBx936-FDa9hVSHR8wY8GHzwfQmUHE",
+            authDomain: "larn-8fc9b.firebaseapp.com",
+            projectId: "larn-8fc9b",
+            storageBucket: "larn-8fc9b.firebasestorage.app",
+            messagingSenderId: "682025885339",
+            appId: "1:682025885339:web:b93ee7cee0a7fafa64b03e",
+            measurementId: "G-X7D2T6KK4L"
+        };
+
+        const apiStatusDiv = document.getElementById("apiStatus");
+        const userIdDisplayDiv = document.getElementById("userIdDisplay");
+        const uploadForm = document.getElementById('upload-form');
+        const contentDisplay = document.getElementById('content-display');
+
+        let db;
+        let userId;
+
+        const initializeFirebase = async () => {
+            try {
+                const app = initializeApp(firebaseConfig);
+                const analytics = getAnalytics(app);
+
+                db = getFirestore(app);
+                const auth = getAuth(app);
+                
+                await signInAnonymously(auth);
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        userIdDisplayDiv.textContent = `User ID: ${userId}`;
+                        apiStatusDiv.textContent = "✅ Firebase API Connected Successfully!";
+                        apiStatusDiv.classList.remove("not-connected");
+                        apiStatusDiv.classList.add("connected");
+                        setupEventListeners(userId);
+                        setupRealtimeListener(userId);
+                    } else {
+                        // This else block is for when authentication fails.
+                        apiStatusDiv.textContent = "❌ Firebase API Connection Failed. Authentication issue.";
+                        apiStatusDiv.classList.remove("connected");
+                        apiStatusDiv.classList.add("not-connected");
+                        console.error("Authentication failed. The 'user' object is null.");
+                    }
+                });
+
+            } catch (error) {
+                // This catch block will show more specific errors if the Firebase initialization fails.
+                apiStatusDiv.textContent = "❌ Firebase API Connection Failed. Check your configuration or security rules.";
+                apiStatusDiv.classList.remove("connected");
+                apiStatusDiv.classList.add("not-connected");
+                console.error("Firebase initialization error:", error);
+            }
+        };
+
+        const setupEventListeners = (userId) => {
+            // Function to upload text data
+            uploadForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const textInput = document.getElementById('text-input').value;
+                // Path to the user's personal content collection
+                const userContentCollection = collection(db, `users/${userId}/content`);
+                
+                try {
+                    await addDoc(userContentCollection, {
+                        text: textInput,
+                        createdAt: new Date()
+                    });
+                    uploadForm.reset();
+                } catch (error) {
+                    console.error("Error adding document, likely due to security rules:", error);
+                }
+            });
+        };
+
+        // Function to fetch and display content from Firestore in real-time
+        const setupRealtimeListener = (userId) => {
+            const userContentCollection = collection(db, `users/${userId}/content`);
+            const q = query(userContentCollection, orderBy('createdAt', 'desc'));
+
+            onSnapshot(q, (querySnapshot) => {
+                contentDisplay.innerHTML = '';
+                if (querySnapshot.empty) {
+                    const noContent = document.createElement('p');
+                    noContent.textContent = "No content uploaded yet.";
+                    contentDisplay.appendChild(noContent);
+                } else {
+                    querySnapshot.forEach((doc) => {
+                        const data = doc.data();
+                        const contentItem = document.createElement('div');
+                        contentItem.className = 'content-item';
+                        const textParagraph = document.createElement('p');
+                        textParagraph.textContent = data.text;
+                        contentItem.appendChild(textParagraph);
+                        contentDisplay.appendChild(contentItem);
+                    });
+                }
+            }, (error) => {
+                console.error("Error listening to documents, likely due to security rules:", error);
+            });
+        };
+
+        window.onload = initializeFirebase;
+    </script>
+</body>
+
+</html>
